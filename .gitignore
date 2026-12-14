@@ -1,0 +1,6 @@
+build*/
+JUCE/
+out/
+art/
+*.zip
+.DS_Store

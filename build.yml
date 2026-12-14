@@ -1,0 +1,60 @@
+name: Build HD-6 Saturator (Windows + macOS)
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            label: Windows
+          - os: macos-latest
+            label: macOS
+    runs-on: ${{ matrix.os }}
+    name: ${{ matrix.label }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build
+        run: cmake --build build --config Release --parallel 4
+
+      # ---------- Windows: VST3 + Standalone ----------
+      - name: Package (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item -Recurse "build/HD6Saturator_artefacts/Release/VST3/HD-6 Saturator.vst3" dist/
+          Copy-Item "build/HD6Saturator_artefacts/Release/Standalone/HD-6 Saturator.exe" dist/
+          Compress-Archive -Path dist/* -DestinationPath HD6-Saturator-Windows.zip
+
+      # ---------- macOS: VST3 + AU + Standalone (universal, ad-hoc signed) ----------
+      - name: Package (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          mkdir -p dist
+          cp -R "build/HD6Saturator_artefacts/Release/VST3/HD-6 Saturator.vst3" dist/
+          cp -R "build/HD6Saturator_artefacts/Release/AU/HD-6 Saturator.component" dist/
+          cp -R "build/HD6Saturator_artefacts/Release/Standalone/HD-6 Saturator.app" dist/
+          for b in dist/*; do codesign --force --deep --sign - "$b"; done
+          lipo -info "dist/HD-6 Saturator.vst3/Contents/MacOS/HD-6 Saturator"
+          ditto -c -k --keepParent dist HD6-Saturator-macOS.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HD6-Saturator-${{ matrix.label }}
+          path: HD6-Saturator-*.zip
+
+      - name: Attach to release (only for tags like v1.0.0)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: HD6-Saturator-*.zip
